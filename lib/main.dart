@@ -88,9 +88,9 @@ class Menu extends StatelessWidget {
   String t(String ta, String en) => b.ta ? ta : en;
   @override
   Widget build(BuildContext context) => page(b.title, ListView(padding: const EdgeInsets.all(16), children: [
-        item(Icons.headphones, t('ஆடியோ', 'Audio'), () => go(context, Books(b, true))),
-        item(Icons.menu_book, t('வாசிப்பு', 'Read'), () => go(context, Books(b, false))),
-        item(Icons.today, t('நாளுக்குரிய வாசிப்பு', 'Daily reading'), () => go(context, Daily(b))),
+        item(Icons.today, t('இன்றைய வேத வாசிப்பு', 'Today\'s reading'), () => go(context, Daily(b))),
+        item(Icons.headphones, t('ஆடியோ வேதாகமம்', 'Audio Bible'), () => go(context, Books(b, true))),
+        item(Icons.menu_book, t('வாசிப்பு வேதாகமம்', 'Read Bible'), () => go(context, Books(b, false))),
         item(Icons.search, t('தேடல்', 'Search'), () => go(context, Search(b))),
         item(Icons.bookmark, t('சேமித்தவை', 'Saved verses'), () => go(context, Saved(b))),
       ]));
@@ -204,7 +204,7 @@ class _DailyState extends State<Daily> {
     final b = widget.b;
     final done = prefs.getBool(key(date)) ?? false;
     return page('${date.day}/${date.month}/${date.year}', ListView(padding: const EdgeInsets.all(16), children: [
-      item(Icons.calendar_month, b.ta ? 'தேதியை மாற்று' : 'Change date', () async {
+      item(Icons.calendar_month, b.ta ? 'திகதியை மாற்று' : 'Change date', () async {
         final d = await showDatePicker(context: context, initialDate: date, firstDate: DateTime(2026), lastDate: DateTime(2035));
         if (d != null) setState(() => date = d);
       }),
