@@ -26,6 +26,13 @@ Future<void> remind() async {
   }
 }
 
+class Opt {
+  Opt(this.voice, this.pitch, this.note);
+  final Map<String, String>? voice;
+  final double pitch;
+  final String note;
+}
+
 class Bible {
   Bible(this.lang, this.title, this.books, this.data);
   final String lang, title;
@@ -125,6 +132,57 @@ class _ReaderState extends State<Reader> {
   final tts = FlutterTts();
   late final verses = widget.b.verses(widget.book, widget.chapter);
   int speaking = -1, at = 0, run = 0;
+  List<Opt> opts = [];
+
+  Future<List<Opt>> buildOpts() async {
+    final vs = <Map<String, String>>[];
+    try {
+      for (final m in (await tts.getVoices as List)) {
+        final loc = m['locale'].toString().toLowerCase();
+        if (loc.startsWith(widget.b.lang)) vs.add({'name': m['name'].toString(), 'locale': m['locale'].toString()});
+      }
+    } catch (_) {}
+    vs.sort((a, b) => a['name']!.compareTo(b['name']!));
+    final out = <Opt>[for (final v in vs.take(5)) Opt(v, 1.0, v['name']!)];
+    const pitches = [0.7, 1.3, 0.85, 1.15, 0.6];
+    for (var i = 0; out.length < 5; i++) {
+      out.add(Opt(vs.isEmpty ? null : vs.first, pitches[i], 'pitch ${pitches[i]}'));
+    }
+    return out;
+  }
+
+  int get cur => prefs.getInt('voice_${widget.b.lang}') ?? 0;
+
+  Future<void> applyVoice() async {
+    if (opts.isEmpty) opts = await buildOpts();
+    final o = opts[cur.clamp(0, opts.length - 1)];
+    if (o.voice != null) await tts.setVoice(o.voice!);
+    await tts.setPitch(o.pitch);
+  }
+
+  Future<void> pickVoice() async {
+    if (opts.isEmpty) opts = await buildOpts();
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => ListView(children: [
+        for (var i = 0; i < opts.length; i++)
+          ListTile(
+            leading: Icon(i == cur ? Icons.radio_button_checked : Icons.radio_button_off),
+            title: Text('${widget.b.ta ? 'குரல்' : 'Voice'} ${i + 1}'),
+            subtitle: Text(opts[i].note),
+            onTap: () async {
+              await prefs.setInt('voice_${widget.b.lang}', i);
+              if (context.mounted) Navigator.pop(context);
+              stop();
+              await tts.setLanguage(widget.b.ta ? 'ta-IN' : 'en-US');
+              await applyVoice();
+              tts.speak(verses[0]);
+            },
+          ),
+      ]),
+    );
+  }
 
   String id(int i) => '${widget.b.lang}|${widget.book}|${widget.chapter}|$i';
   List<String> get saved => prefs.getStringList('saved') ?? [];
@@ -144,6 +202,7 @@ class _ReaderState extends State<Reader> {
       return;
     }
     await tts.setLanguage(lang);
+    await applyVoice();
     for (var i = at; i < verses.length; i++) {
       if (me != run || !mounted) return;
       setState(() => speaking = at = i);
@@ -167,7 +226,9 @@ class _ReaderState extends State<Reader> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.b.ref(widget.book, widget.chapter))),
+        appBar: AppBar(title: Text(widget.b.ref(widget.book, widget.chapter)), actions: [
+          IconButton(icon: const Icon(Icons.record_voice_over), onPressed: pickVoice),
+        ]),
         floatingActionButton: FloatingActionButton(
             onPressed: speaking < 0 ? play : stop, child: Icon(speaking < 0 ? Icons.play_arrow : Icons.pause)),
         body: ListView.builder(
