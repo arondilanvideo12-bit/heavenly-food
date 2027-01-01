@@ -89,28 +89,41 @@ int readDays() {
 
 Widget progressCard() {
   final d = readDays(), p = (d / 365).clamp(0.0, 1.0);
+  const gold = Color(0xFFFFE082);
+  Widget line(String t, double size, Color c) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(t, style: TextStyle(color: c, fontWeight: FontWeight.bold, fontSize: size, height: 1.35)));
   return Container(
     margin: const EdgeInsets.symmetric(vertical: 7),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(colors: [Color(0xFF26A69A), Color(0xFF00695C)])),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: gold.withOpacity(0.7), width: 1.5),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF26A69A), Color(0xFF004D40)]),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 8))]),
     child: Row(children: [
       SizedBox(
-        width: 72,
-        height: 72,
+        width: 82,
+        height: 82,
         child: Stack(alignment: Alignment.center, children: [
-          SizedBox(width: 72, height: 72, child: CircularProgressIndicator(value: p, strokeWidth: 8, backgroundColor: Colors.white24, color: Colors.white)),
-          Text('${(p * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+          SizedBox(width: 82, height: 82, child: CircularProgressIndicator(value: p, strokeWidth: 9, backgroundColor: Colors.white24, color: gold)),
+          Text('${(p * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
         ]),
       ),
       const SizedBox(width: 16),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('வருட வேத வாசிப்பு திட்டம்', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
-          const Text('Yearly Reading Plan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17)),
+          line('வருடாந்த வேத', 18, Colors.white),
+          line('வாசிப்பு திட்டம்', 18, Colors.white),
           const SizedBox(height: 4),
-          Text('$d / 365', style: const TextStyle(color: Colors.white, fontSize: 16)),
+          line('Yearly Reading Plan', 19, gold),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(20)),
+            child: Text('$d / 365', style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+          ),
         ]),
       ),
     ]),
@@ -177,6 +190,34 @@ Widget big(IconData i, String t, List<Color> cs, VoidCallback f, {String? sub}) 
       ),
     );
 
+Widget langButton(IconData i, String t, List<Color> cs, VoidCallback f) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Material(
+        borderRadius: BorderRadius.circular(24),
+        elevation: 6,
+        shadowColor: cs.last.withOpacity(0.6),
+        child: Ink(
+          decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.white38),
+              gradient: LinearGradient(colors: cs)),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: f,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              child: Row(children: [
+                CircleAvatar(radius: 24, backgroundColor: Colors.white24, child: Icon(i, color: Colors.white, size: 27)),
+                const SizedBox(width: 14),
+                Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold))),
+                const Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 18),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+
 class Home extends StatefulWidget {
   const Home({super.key});
   @override
@@ -199,17 +240,19 @@ class _HomeState extends State<Home> {
           Center(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: [BoxShadow(color: Colors.blue.withOpacity(0.35), blurRadius: 24, offset: const Offset(0, 10))],
+                borderRadius: BorderRadius.circular(32),
+                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE082), Color(0xFFFFB300)]),
+                boxShadow: [BoxShadow(color: const Color(0xFFFFD54F).withOpacity(0.35), blurRadius: 30, offset: const Offset(0, 8))],
               ),
-              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/logo.jpeg', height: 230)),
+              padding: const EdgeInsets.all(3),
+              child: ClipRRect(borderRadius: BorderRadius.circular(29), child: Image.asset('assets/logo.jpeg', height: 230)),
             ),
           ),
           const SizedBox(height: 22),
           progressCard(),
           const SizedBox(height: 8),
-          big(Icons.auto_stories, 'தமிழ் வேதாகமம்', const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => open('ta')),
-          big(Icons.menu_book, 'English Bible (KJV)', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
+          langButton(Icons.auto_stories, 'தமிழ் வேதாகமம்', const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => open('ta')),
+          langButton(Icons.menu_book, 'English Bible (KJV)', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
         ]),
       )),
     );
@@ -295,16 +338,24 @@ class Books extends StatelessWidget {
         itemCount: b.books.length,
         itemBuilder: (_, i) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (i == 0 || i == 39)
-            Container(
-              margin: const EdgeInsets.fromLTRB(10, 12, 10, 6),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  gradient: const LinearGradient(colors: [Color(0xFF1E88E5), Color(0xFF0D47A1)])),
-              child: Text(
-                  i == 0 ? (b.ta ? 'பழைய ஏற்பாடு' : 'Old Testament') : (b.ta ? 'புதிய ஏற்பாடு' : 'New Testament'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: 0.45,
+                child: Container(
+                  margin: const EdgeInsets.fromLTRB(10, 10, 0, 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      gradient: const LinearGradient(colors: [Color(0xFFFFB74D), Color(0xFFE65100)])),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                        i == 0 ? (b.ta ? 'பழைய ஏற்பாடு' : 'Old Testament') : (b.ta ? 'புதிய ஏற்பாடு' : 'New Testament'),
+                        style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ),
             ),
           ExpansionTile(title: Text(b.books[i]), children: [
             Wrap(children: [
