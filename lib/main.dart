@@ -338,22 +338,29 @@ class Books extends StatelessWidget {
         itemCount: b.books.length,
         itemBuilder: (_, i) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (i == 0 || i == 39)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: 0.45,
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(10, 10, 0, 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      gradient: const LinearGradient(colors: [Color(0xFFFFB74D), Color(0xFFE65100)])),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                        i == 0 ? (b.ta ? 'பழைய ஏற்பாடு' : 'Old Testament') : (b.ta ? 'புதிய ஏற்பாடு' : 'New Testament'),
-                        style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-                  ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: IntrinsicWidth(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(
+                        '✦ ${i == 0 ? (b.ta ? 'பழைய ஏற்பாடு' : 'Old Testament') : (b.ta ? 'புதிய ஏற்பாடு' : 'New Testament')} ✦',
+                        style: const TextStyle(
+                            fontFamily: 'serif',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            color: Color(0xFF7B1E3A),
+                            shadows: [Shadow(color: Color(0x33000000), blurRadius: 3, offset: Offset(1, 2))])),
+                    const SizedBox(height: 4),
+                    Container(
+                      height: 3,
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(2),
+                          gradient: const LinearGradient(colors: [Color(0xFFFFB300), Color(0xFF7B1E3A), Color(0x007B1E3A)])),
+                    ),
+                  ]),
                 ),
               ),
             ),
