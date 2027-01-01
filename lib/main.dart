@@ -293,11 +293,25 @@ class Books extends StatelessWidget {
   @override
   Widget build(BuildContext context) => page(b.title, ListView.builder(
         itemCount: b.books.length,
-        itemBuilder: (_, i) => ExpansionTile(title: Text(b.books[i]), children: [
-          Wrap(children: [
-            for (var c = 1; c <= b.chapters(i); c++)
-              TextButton(onPressed: () => go(context, Reader(b, i, c)), child: Text('$c')),
-          ])
+        itemBuilder: (_, i) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (i == 0 || i == 39)
+            Container(
+              margin: const EdgeInsets.fromLTRB(10, 12, 10, 6),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: const LinearGradient(colors: [Color(0xFF1E88E5), Color(0xFF0D47A1)])),
+              child: Text(
+                  i == 0 ? (b.ta ? 'பழைய ஏற்பாடு' : 'Old Testament') : (b.ta ? 'புதிய ஏற்பாடு' : 'New Testament'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
+            ),
+          ExpansionTile(title: Text(b.books[i]), children: [
+            Wrap(children: [
+              for (var c = 1; c <= b.chapters(i); c++)
+                TextButton(onPressed: () => go(context, Reader(b, i, c)), child: Text('$c')),
+            ])
+          ]),
         ]),
       ));
 }
@@ -313,7 +327,15 @@ class Reader extends StatefulWidget {
 
 class _ReaderState extends State<Reader> {
   late int book = widget.book, chapter = widget.chapter;
-  bool autoplay = false;
+  late List<String> verses = widget.b.verses(book, chapter);
+  final tts = FlutterTts();
+  int speaking = -1, at = 0, run = 0;
+  List<Opt> opts = [];
+  final player = AudioPlayer();
+  bool playing = false; // audio is sounding (or loading)
+  bool loaded = false; // cloud MP3 for this chapter is ready, so it can resume
+
+  void finished() => markRead(widget.day ?? DateTime.now(), book, chapter);
 
   /// Next (+1) or previous (-1) chapter, crossing into the neighbouring book.
   (int, int)? neighbour(int step) {
@@ -330,50 +352,43 @@ class _ReaderState extends State<Reader> {
     return (bk, c);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final prev = neighbour(-1), next = neighbour(1);
-    VoidCallback? open((int, int)? to, bool Function() wasPlaying) => to == null
-        ? null
-        : () {
-            final keep = wasPlaying();
-            setState(() {
-              book = to.$1;
-              chapter = to.$2;
-              autoplay = keep;
-            });
-          };
-    return ChapterView(widget.b, book, chapter,
-        key: ValueKey('$book.$chapter'),
-        day: widget.day,
-        autoplay: autoplay,
-        onPrev: (playing) => open(prev, playing),
-        onNext: (playing) => open(next, playing));
+  /// The chapter after this one in that day's reading, if any.
+  (int, int)? nextInPlan() {
+    final day = widget.day;
+    if (day == null) return null;
+    final list = [
+      for (final (bk, first, last) in readingsFor(day))
+        for (var c = first; c <= last; c++) (bk, c)
+    ];
+    final i = list.indexOf((book, chapter));
+    return i < 0 || i + 1 >= list.length ? null : list[i + 1];
   }
-}
 
-class ChapterView extends StatefulWidget {
-  const ChapterView(this.b, this.book, this.chapter,
-      {required this.onPrev, required this.onNext, this.day, this.autoplay = false, super.key});
-  final Bible b;
-  final int book, chapter;
-  final DateTime? day;
-  final bool autoplay;
-  final VoidCallback? Function(bool Function()) onPrev, onNext;
-  @override
-  State<ChapterView> createState() => _ChapterViewState();
-}
+  Future<void> goTo((int, int) to, bool autoplay) async {
+    reset();
+    final me = run;
+    setState(() {
+      book = to.$1;
+      chapter = to.$2;
+      verses = widget.b.verses(book, chapter);
+      at = 0;
+      sel.clear();
+    });
+    await player.stop();
+    if (autoplay && mounted && me == run) await play();
+  }
 
-class _ChapterViewState extends State<ChapterView> {
-  final tts = FlutterTts();
-  late final verses = widget.b.verses(widget.book, widget.chapter);
-  int speaking = -1, at = 0, run = 0;
-  List<Opt> opts = [];
-  final player = AudioPlayer();
-  bool playing = false; // audio is sounding (or loading)
-  bool loaded = false; // cloud MP3 for this chapter is ready, so it can resume
-
-  void finished() => markRead(widget.day ?? DateTime.now(), widget.book, widget.chapter);
+  /// Audio reached the end: carry on with the day's next chapter.
+  void ended() {
+    finished();
+    final next = nextInPlan();
+    if (next != null) {
+      goTo(next, true);
+    } else {
+      reset();
+      setState(() => at = 0);
+    }
+  }
 
   Future<List<Opt>> buildOpts() async {
     final out = <Opt>[];
@@ -486,7 +501,7 @@ class _ChapterViewState extends State<ChapterView> {
     );
   }
 
-  String id(int i) => '${widget.b.lang}|${widget.book}|${widget.chapter}|$i';
+  String id(int i) => '${widget.b.lang}|${book}|${chapter}|$i';
   final sel = <int>{};
 
   Future<void> paint(int? color) async {
@@ -500,14 +515,14 @@ class _ChapterViewState extends State<ChapterView> {
 
   void addNote() {
     final t = (sel.toList()..sort()).map((i) => '${i + 1}. ${verses[i]}').join('\n');
-    final ref = widget.b.ref(widget.book, widget.chapter);
+    final ref = widget.b.ref(book, chapter);
     setState(sel.clear);
     Navigator.push(context, MaterialPageRoute(builder: (_) => NoteEdit(widget.b.ta, title: ref, body: t)));
   }
 
   void copy() {
     final t = (sel.toList()..sort()).map((i) => '${i + 1}. ${verses[i]}').join('\n');
-    Clipboard.setData(ClipboardData(text: '${widget.b.ref(widget.book, widget.chapter)}\n$t'));
+    Clipboard.setData(ClipboardData(text: '${widget.b.ref(book, chapter)}\n$t'));
     setState(sel.clear);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.b.ta ? 'நகலெடுக்கப்பட்டது' : 'Copied')));
   }
@@ -517,16 +532,9 @@ class _ChapterViewState extends State<ChapterView> {
     super.initState();
     player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed && loaded && mounted) {
-        finished();
-        reset();
-        setState(() => at = 0);
+        ended();
       }
     });
-    if (widget.autoplay) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) play();
-      });
-    }
   }
 
   /// Where verse [v] starts, as a share of the chapter's text length.
@@ -544,7 +552,7 @@ class _ChapterViewState extends State<ChapterView> {
   Future<bool> playCloud(int ci, int me, int? from) async {
     final vs = cloudVoices(widget.b.lang);
     final v = vs[ci.clamp(0, vs.length - 1)].$1;
-    final url = '$cloudBase/$v/${(widget.book + 1).toString().padLeft(2, '0')}_${widget.chapter.toString().padLeft(3, '0')}.mp3';
+    final url = '$cloudBase/$v/${(book + 1).toString().padLeft(2, '0')}_${chapter.toString().padLeft(3, '0')}.mp3';
     try {
       if (!loaded) {
         await player.setUrl(url);
@@ -597,14 +605,7 @@ class _ChapterViewState extends State<ChapterView> {
       setState(() => speaking = at = i);
       await tts.speak(verses[i]);
     }
-    if (me == run && mounted) {
-      finished();
-      setState(() {
-        playing = false;
-        speaking = -1;
-        at = 0;
-      });
-    }
+    if (me == run && mounted) ended();
   }
 
   /// Stops the sound but remembers the place.
@@ -639,19 +640,20 @@ class _ChapterViewState extends State<ChapterView> {
   Widget build(BuildContext context) {
     final hl = loadHl();
     final ta = widget.b.ta;
+    final prev = neighbour(-1), next = neighbour(1);
     return Scaffold(
       appBar: AppBar(titleSpacing: 0, title: Row(children: [
         IconButton(
             tooltip: ta ? 'முந்தைய அதிகாரம்' : 'Previous chapter',
             icon: const Icon(Icons.arrow_left, size: 36),
-            onPressed: widget.onPrev(() => playing)),
+            onPressed: prev == null ? null : () => goTo(prev, playing)),
         Expanded(
-          child: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.b.ref(widget.book, widget.chapter))),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.b.ref(book, chapter))),
         ),
         IconButton(
             tooltip: ta ? 'அடுத்த அதிகாரம்' : 'Next chapter',
             icon: const Icon(Icons.arrow_right, size: 36),
-            onPressed: widget.onNext(() => playing)),
+            onPressed: next == null ? null : () => goTo(next, playing)),
       ]), actions: [
         IconButton(icon: const Icon(Icons.record_voice_over), onPressed: pickVoice),
       ]),
@@ -691,6 +693,7 @@ class _ChapterViewState extends State<ChapterView> {
           return false;
         },
         child: ListView.builder(
+        key: ValueKey('$book.$chapter'), // new chapter starts at the top
         padding: const EdgeInsets.only(bottom: 90, top: 6),
         itemCount: verses.length,
         itemBuilder: (_, i) {
