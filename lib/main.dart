@@ -208,7 +208,7 @@ class _HomeState extends State<Home> {
   }
 }
 
-Widget tile(IconData i, String t, List<Color> cs, VoidCallback f) => Expanded(
+Widget tile(IconData i, String t, List<Color> cs, VoidCallback f, {IconData? i2}) => Expanded(
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: Material(
@@ -222,7 +222,13 @@ Widget tile(IconData i, String t, List<Color> cs, VoidCallback f) => Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 10),
                 child: Column(children: [
-                  CircleAvatar(radius: 28, backgroundColor: Colors.white24, child: Icon(i, color: Colors.white, size: 30)),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    for (final icon in [i, if (i2 != null) i2])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: CircleAvatar(radius: 28, backgroundColor: Colors.white24, child: Icon(icon, color: Colors.white, size: 30)),
+                      ),
+                  ]),
                   const SizedBox(height: 12),
                   Text(t, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
                 ]),
@@ -251,8 +257,7 @@ class Menu extends StatelessWidget {
             const SizedBox(height: 50),
             big(Icons.today, t('இன்றைய வேத வாசிப்பு', "Today's Bible reading"), const [Color(0xFFFFB300), Color(0xFFE65100)], () => go(context, Daily(b)), sub: todaySub()),
             Row(children: [
-              tile(Icons.headphones, t('ஆடியோ வேதாகமம்', 'Audio Bible'), const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => go(context, Books(b, true))),
-              tile(Icons.menu_book, t('வேதாகமம்', 'Bible'), const [Color(0xFF26A69A), Color(0xFF00695C)], () => go(context, Books(b, false))),
+              tile(Icons.menu_book, t('வேதாகமம்', 'Bible'), const [Color(0xFF1E88E5), Color(0xFF00695C)], () => go(context, Books(b)), i2: Icons.headphones),
             ]),
             Row(children: [
               tile(Icons.search, t('தேடல்', 'Search'), const [Color(0xFF7E57C2), Color(0xFF4527A0)], () => go(context, Search(b))),
@@ -265,26 +270,24 @@ class Menu extends StatelessWidget {
 }
 
 class Books extends StatelessWidget {
-  const Books(this.b, this.audio, {super.key});
+  const Books(this.b, {super.key});
   final Bible b;
-  final bool audio;
   @override
   Widget build(BuildContext context) => page(b.title, ListView.builder(
         itemCount: b.books.length,
         itemBuilder: (_, i) => ExpansionTile(title: Text(b.books[i]), children: [
           Wrap(children: [
             for (var c = 1; c <= b.chapters(i); c++)
-              TextButton(onPressed: () => go(context, Reader(b, i, c, audio: audio)), child: Text('$c')),
+              TextButton(onPressed: () => go(context, Reader(b, i, c)), child: Text('$c')),
           ])
         ]),
       ));
 }
 
 class Reader extends StatefulWidget {
-  const Reader(this.b, this.book, this.chapter, {this.audio = false, super.key});
+  const Reader(this.b, this.book, this.chapter, {super.key});
   final Bible b;
   final int book, chapter;
-  final bool audio;
   @override
   State<Reader> createState() => _ReaderState();
 }
@@ -295,7 +298,8 @@ class _ReaderState extends State<Reader> {
   int speaking = -1, at = 0, run = 0;
   List<Opt> opts = [];
   final player = AudioPlayer();
-  bool cloud = false;
+  bool playing = false; // audio is sounding (or loading)
+  bool loaded = false; // cloud MP3 for this chapter is ready, so it can resume
 
   Future<List<Opt>> buildOpts() async {
     final out = <Opt>[];
@@ -322,7 +326,7 @@ class _ReaderState extends State<Reader> {
   }
 
   Future<void> sample() async {
-    stop();
+    pause();
     await tts.setLanguage(widget.b.ta ? 'ta-IN' : 'en-US');
     await applyVoice();
     tts.speak(verses[0]);
@@ -345,7 +349,7 @@ class _ReaderState extends State<Reader> {
               onTap: () async {
                 await prefs.setInt('cloud_$l', i);
                 set(() {});
-                stop();
+                reset();
                 play();
               },
             ),
@@ -354,6 +358,7 @@ class _ReaderState extends State<Reader> {
             title: Text(widget.b.ta ? 'போன் குரல் (இணையம் வேண்டாம்)' : 'Phone voice (offline)'),
             onTap: () async {
               await prefs.setInt('cloud_$l', -1);
+              reset();
               set(() {});
             },
           ),
@@ -418,37 +423,71 @@ class _ReaderState extends State<Reader> {
   void initState() {
     super.initState();
     player.playerStateStream.listen((s) {
-      if (s.processingState == ProcessingState.completed && mounted) setState(() => cloud = false);
+      if (s.processingState == ProcessingState.completed && loaded && mounted) {
+        reset();
+        setState(() => at = 0);
+      }
     });
-    if (widget.audio) play();
   }
 
-  Future<bool> playCloud(int ci) async {
+  /// Where verse [v] starts, as a share of the chapter's text length.
+  /// The MP3 has no verse timings, so this is an estimate.
+  double startOf(int v) {
+    var before = 0, total = 0;
+    for (var i = 0; i < verses.length; i++) {
+      if (i < v) before += verses[i].length;
+      total += verses[i].length;
+    }
+    return total == 0 ? 0 : before / total;
+  }
+
+  /// Plays the cloud MP3. Resumes where it was paused, or jumps to verse [from].
+  Future<bool> playCloud(int ci, int me, int? from) async {
     final vs = cloudVoices(widget.b.lang);
     final v = vs[ci.clamp(0, vs.length - 1)].$1;
     final url = '$cloudBase/$v/${(widget.book + 1).toString().padLeft(2, '0')}_${widget.chapter.toString().padLeft(3, '0')}.mp3';
     try {
-      await player.setUrl(url);
-      if (mounted) setState(() => cloud = true);
+      if (!loaded) {
+        await player.setUrl(url);
+        if (!mounted) return true;
+        loaded = true;
+      }
+      if (me != run) return true; // paused or another verse tapped meanwhile
+      final length = player.duration;
+      if (from != null && length != null) await player.seek(length * startOf(from));
+      if (me != run || !mounted) return true;
       player.play();
       return true;
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(widget.b.ta ? 'இணையம் இல்லை, போன் குரலில் வாசிக்கிறது' : 'No internet, using phone voice')));
-      }
+      if (me != run || !mounted) return true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(widget.b.ta ? 'இணையம் இல்லை, போன் குரலில் வாசிக்கிறது' : 'No internet, using phone voice')));
       return false;
     }
   }
 
-  Future<void> play() async {
+  /// [from] is a tapped verse; null means carry on from where we stopped.
+  Future<void> play([int? from]) async {
     final me = ++run;
+    setState(() {
+      playing = true;
+      speaking = -1;
+      if (from != null) at = from;
+    });
+    await tts.stop();
+    if (me != run || !mounted) return;
     final ci = prefs.getInt('cloud_${widget.b.lang}') ?? 0;
-    if (ci >= 0 && await playCloud(ci)) return;
+    if (ci >= 0 && await playCloud(ci, me, from)) return;
+    if (me != run || !mounted) return;
+    await player.stop();
+    loaded = false;
     final lang = widget.b.ta ? 'ta-IN' : 'en-US';
     await tts.awaitSpeakCompletion(true);
     if (await tts.isLanguageAvailable(lang) != true) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install the $lang voice in phone Text-to-speech settings')));
+      if (mounted) {
+        setState(() => playing = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install the $lang voice in phone Text-to-speech settings')));
+      }
       return;
     }
     await tts.setLanguage(lang);
@@ -458,16 +497,32 @@ class _ReaderState extends State<Reader> {
       setState(() => speaking = at = i);
       await tts.speak(verses[i]);
     }
-    if (me == run && mounted) setState(() { speaking = -1; at = 0; });
+    if (me == run && mounted) {
+      setState(() {
+        playing = false;
+        speaking = -1;
+        at = 0;
+      });
+    }
   }
 
-  void stop() {
+  /// Stops the sound but remembers the place.
+  void pause() {
+    run++;
+    tts.stop();
+    player.pause();
+    setState(() => playing = false);
+  }
+
+  /// Stops and forgets the loaded MP3 (voice changed or chapter finished).
+  void reset() {
     run++;
     tts.stop();
     player.stop();
+    loaded = false;
     setState(() {
+      playing = false;
       speaking = -1;
-      cloud = false;
     });
   }
 
@@ -490,8 +545,8 @@ class _ReaderState extends State<Reader> {
       floatingActionButton: sel.isNotEmpty
           ? null
           : FloatingActionButton(
-              onPressed: (speaking < 0 && !cloud) ? play : stop,
-              child: Icon((speaking < 0 && !cloud) ? Icons.play_arrow : Icons.pause)),
+              onPressed: playing ? pause : () => play(),
+              child: Icon(playing ? Icons.pause : Icons.play_arrow)),
       bottomNavigationBar: sel.isEmpty
           ? null
           : Material(
@@ -531,7 +586,15 @@ class _ReaderState extends State<Reader> {
             ),
             child: ListTile(
               title: Text('${i + 1}. ${verses[i]}', style: const TextStyle(fontSize: 18, height: 1.6)),
-              onTap: () => setState(() => on ? sel.remove(i) : sel.add(i)),
+              // Tap: read aloud from here. Long press: select (highlight, copy, note).
+              onTap: () {
+                if (sel.isEmpty) {
+                  play(i);
+                } else {
+                  setState(() => on ? sel.remove(i) : sel.add(i));
+                }
+              },
+              onLongPress: () => setState(() => on ? sel.remove(i) : sel.add(i)),
             ),
           );
         },
