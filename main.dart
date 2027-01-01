@@ -3,10 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'plan.dart';
+
+const cloudBase = 'https://pub-d34c112ee6e74aeb92a11319d03239b7.r2.dev';
+
+List<(String, String)> cloudVoices(String l) => l == 'ta'
+    ? [('kumar', 'குரல் 1 · ஆண்'), ('valluvar', 'குரல் 2 · ஆண்'), ('pallavi', 'குரல் 3 · பெண்')]
+    : [('ryan', 'Voice 1 · Male'), ('sonia', 'Voice 2 · Female')];
 
 late SharedPreferences prefs;
 final notes = FlutterLocalNotificationsPlugin();
@@ -46,7 +53,7 @@ class Bible {
     final raw = await rootBundle.loadString('assets/$lang.json');
     final data = jsonDecode(raw.replaceFirst('\uFEFF', ''))['Book'] as List;
     final ta = lang == 'ta';
-    return Bible(lang, ta ? 'தமிழ் வேதாகமம்' : 'English Bible', (ta ? taBooks : enBooks).split(','), data);
+    return Bible(lang, ta ? 'தமிழ் வேதாகமம்' : 'English Bible (KJV)', (ta ? taBooks : enBooks).split(','), data);
   }
 }
 
@@ -66,6 +73,46 @@ void main() async {
     home: const Home(),
   ));
 }
+
+int readDays() {
+  final y = DateTime.now().year;
+  return prefs.getKeys().where((k) => k.startsWith('done_$y-') && (prefs.getBool(k) ?? false)).length;
+}
+
+Widget progressCard() {
+  final d = readDays(), p = (d / 365).clamp(0.0, 1.0);
+  return Container(
+    margin: const EdgeInsets.symmetric(vertical: 7),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(colors: [Color(0xFF26A69A), Color(0xFF00695C)])),
+    child: Row(children: [
+      SizedBox(
+        width: 72,
+        height: 72,
+        child: Stack(alignment: Alignment.center, children: [
+          SizedBox(width: 72, height: 72, child: CircularProgressIndicator(value: p, strokeWidth: 8, backgroundColor: Colors.white24, color: Colors.white)),
+          Text('${(p * 100).round()}%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+        ]),
+      ),
+      const SizedBox(width: 16),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('இந்த ஆண்டு வாசிப்பு', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+          const Text('Yearly reading plan', style: TextStyle(color: Colors.white70)),
+          const SizedBox(height: 4),
+          Text('$d / 365', style: const TextStyle(color: Colors.white, fontSize: 16)),
+        ]),
+      ),
+    ]),
+  );
+}
+
+List<Map<String, dynamic>> loadNotes() =>
+    [for (final s in prefs.getStringList('notes') ?? <String>[]) jsonDecode(s) as Map<String, dynamic>];
+
+void saveNotes(List<Map<String, dynamic>> n) => prefs.setStringList('notes', [for (final m in n) jsonEncode(m)]);
 
 const hlColors = [0xFFF8BBD0, 0xFFFFAB91, 0xFF90CAF9, 0xFFFFE082, 0xFFA5D6A7, 0xFFCE93D8, 0xFFD7CCC8];
 
@@ -92,7 +139,7 @@ Widget bg(Widget child) => Container(
       child: child,
     );
 
-Widget big(IconData i, String t, List<Color> cs, VoidCallback f) => Padding(
+Widget big(IconData i, String t, List<Color> cs, VoidCallback f, {String? sub}) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Material(
         borderRadius: BorderRadius.circular(20),
@@ -108,7 +155,12 @@ Widget big(IconData i, String t, List<Color> cs, VoidCallback f) => Padding(
               child: Row(children: [
                 Icon(i, color: Colors.white, size: 30),
                 const SizedBox(width: 16),
-                Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w600))),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t, style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w600)),
+                    if (sub != null) Text(sub, style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4)),
+                  ]),
+                ),
                 const Icon(Icons.chevron_right, color: Colors.white70),
               ]),
             ),
@@ -117,13 +169,20 @@ Widget big(IconData i, String t, List<Color> cs, VoidCallback f) => Padding(
       ),
     );
 
-class Home extends StatelessWidget {
+class Home extends StatefulWidget {
   const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     Future<void> open(String l) async {
       final b = await Bible.load(l);
-      if (context.mounted) go(context, Menu(b));
+      if (!context.mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => Menu(b)));
+      setState(() {});
     }
     return Scaffold(
       body: bg(SafeArea(
@@ -135,19 +194,21 @@ class Home extends StatelessWidget {
                 borderRadius: BorderRadius.circular(28),
                 boxShadow: [BoxShadow(color: Colors.blue.withOpacity(0.35), blurRadius: 24, offset: const Offset(0, 10))],
               ),
-              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/logo.jpeg', height: 300)),
+              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/logo.jpeg', height: 230)),
             ),
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 22),
+          progressCard(),
+          const SizedBox(height: 8),
           big(Icons.auto_stories, 'தமிழ் வேதாகமம்', const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => open('ta')),
-          big(Icons.menu_book, 'English Bible', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
+          big(Icons.menu_book, 'English Bible (KJV)', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
         ]),
       )),
     );
   }
 }
 
-Widget tile(IconData i, String t, List<Color> cs, VoidCallback f) => Expanded(
+Widget tile(IconData i, String t, List<Color> cs, VoidCallback f, {IconData? i2}) => Expanded(
       child: Padding(
         padding: const EdgeInsets.all(6),
         child: Material(
@@ -161,7 +222,13 @@ Widget tile(IconData i, String t, List<Color> cs, VoidCallback f) => Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 10),
                 child: Column(children: [
-                  CircleAvatar(radius: 28, backgroundColor: Colors.white24, child: Icon(i, color: Colors.white, size: 30)),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    for (final icon in [i, if (i2 != null) i2])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: CircleAvatar(radius: 28, backgroundColor: Colors.white24, child: Icon(icon, color: Colors.white, size: 30)),
+                      ),
+                  ]),
                   const SizedBox(height: 12),
                   Text(t, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700)),
                 ]),
@@ -176,6 +243,9 @@ class Menu extends StatelessWidget {
   const Menu(this.b, {super.key});
   final Bible b;
   String t(String ta, String en) => b.ta ? ta : en;
+  String todaySub() => readingsFor(DateTime.now())
+      .map((r) => r.$2 == r.$3 ? '${b.books[r.$1]} ${r.$2}' : '${b.books[r.$1]} ${r.$2}-${r.$3}')
+      .join(' · ');
   @override
   Widget build(BuildContext context) => Scaffold(
         extendBodyBehindAppBar: true,
@@ -185,41 +255,39 @@ class Menu extends StatelessWidget {
         body: bg(SafeArea(
           child: ListView(padding: const EdgeInsets.all(14), children: [
             const SizedBox(height: 50),
-            big(Icons.today, t('இன்றைய வேத வாசிப்பு', "Today's reading"), const [Color(0xFFFFB300), Color(0xFFE65100)], () => go(context, Daily(b))),
+            big(Icons.today, t('இன்றைய வேத வாசிப்பு', "Today's Bible reading"), const [Color(0xFFFFB300), Color(0xFFE65100)], () => go(context, Daily(b)), sub: todaySub()),
             Row(children: [
-              tile(Icons.headphones, t('ஆடியோ வேதாகமம்', 'Audio Bible'), const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => go(context, Books(b, true))),
-              tile(Icons.menu_book, t('வேதாகமம்', 'Bible'), const [Color(0xFF26A69A), Color(0xFF00695C)], () => go(context, Books(b, false))),
+              tile(Icons.menu_book, t('வேதாகமம்', 'Bible'), const [Color(0xFF1E88E5), Color(0xFF00695C)], () => go(context, Books(b)), i2: Icons.headphones),
             ]),
             Row(children: [
               tile(Icons.search, t('தேடல்', 'Search'), const [Color(0xFF7E57C2), Color(0xFF4527A0)], () => go(context, Search(b))),
               tile(Icons.bookmark, t('புத்தகக்குறிப்பு', 'Bookmarks'), const [Color(0xFFEC407A), Color(0xFFAD1457)], () => go(context, Saved(b))),
             ]),
+            big(Icons.edit_note, t('குறிப்புகள்', 'Notes'), const [Color(0xFF3F51B5), Color(0xFF1A237E)], () => go(context, Notes(b.ta))),
           ]),
         )),
       );
 }
 
 class Books extends StatelessWidget {
-  const Books(this.b, this.audio, {super.key});
+  const Books(this.b, {super.key});
   final Bible b;
-  final bool audio;
   @override
   Widget build(BuildContext context) => page(b.title, ListView.builder(
         itemCount: b.books.length,
         itemBuilder: (_, i) => ExpansionTile(title: Text(b.books[i]), children: [
           Wrap(children: [
             for (var c = 1; c <= b.chapters(i); c++)
-              TextButton(onPressed: () => go(context, Reader(b, i, c, audio: audio)), child: Text('$c')),
+              TextButton(onPressed: () => go(context, Reader(b, i, c)), child: Text('$c')),
           ])
         ]),
       ));
 }
 
 class Reader extends StatefulWidget {
-  const Reader(this.b, this.book, this.chapter, {this.audio = false, super.key});
+  const Reader(this.b, this.book, this.chapter, {super.key});
   final Bible b;
   final int book, chapter;
-  final bool audio;
   @override
   State<Reader> createState() => _ReaderState();
 }
@@ -229,6 +297,9 @@ class _ReaderState extends State<Reader> {
   late final verses = widget.b.verses(widget.book, widget.chapter);
   int speaking = -1, at = 0, run = 0;
   List<Opt> opts = [];
+  final player = AudioPlayer();
+  bool playing = false; // audio is sounding (or loading)
+  bool loaded = false; // cloud MP3 for this chapter is ready, so it can resume
 
   Future<List<Opt>> buildOpts() async {
     final out = <Opt>[];
@@ -255,7 +326,7 @@ class _ReaderState extends State<Reader> {
   }
 
   Future<void> sample() async {
-    stop();
+    pause();
     await tts.setLanguage(widget.b.ta ? 'ta-IN' : 'en-US');
     await applyVoice();
     tts.speak(verses[0]);
@@ -270,6 +341,28 @@ class _ReaderState extends State<Reader> {
       isScrollControlled: true,
       builder: (_) => StatefulBuilder(
         builder: (ctx, set) => ListView(children: [
+          for (var i = 0; i < cloudVoices(l).length; i++)
+            ListTile(
+              leading: Icon((prefs.getInt('cloud_$l') ?? 0) == i ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: Text(cloudVoices(l)[i].$2),
+              subtitle: Text(widget.b.ta ? 'இணையம் தேவை' : 'Needs internet'),
+              onTap: () async {
+                await prefs.setInt('cloud_$l', i);
+                set(() {});
+                reset();
+                play();
+              },
+            ),
+          ListTile(
+            leading: Icon((prefs.getInt('cloud_$l') ?? 0) == -1 ? Icons.radio_button_checked : Icons.radio_button_off),
+            title: Text(widget.b.ta ? 'போன் குரல் (இணையம் வேண்டாம்)' : 'Phone voice (offline)'),
+            onTap: () async {
+              await prefs.setInt('cloud_$l', -1);
+              reset();
+              set(() {});
+            },
+          ),
+          const Divider(),
           ListTile(
             title: Text(widget.b.ta ? 'வேகம் (மெதுவாக = மென்மை)' : 'Speed (slower = softer)'),
             subtitle: Slider(
@@ -312,6 +405,13 @@ class _ReaderState extends State<Reader> {
     setState(sel.clear);
   }
 
+  void addNote() {
+    final t = (sel.toList()..sort()).map((i) => '${i + 1}. ${verses[i]}').join('\n');
+    final ref = widget.b.ref(widget.book, widget.chapter);
+    setState(sel.clear);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => NoteEdit(widget.b.ta, title: ref, body: t)));
+  }
+
   void copy() {
     final t = (sel.toList()..sort()).map((i) => '${i + 1}. ${verses[i]}').join('\n');
     Clipboard.setData(ClipboardData(text: '${widget.b.ref(widget.book, widget.chapter)}\n$t'));
@@ -322,15 +422,72 @@ class _ReaderState extends State<Reader> {
   @override
   void initState() {
     super.initState();
-    if (widget.audio) play();
+    player.playerStateStream.listen((s) {
+      if (s.processingState == ProcessingState.completed && loaded && mounted) {
+        reset();
+        setState(() => at = 0);
+      }
+    });
   }
 
-  Future<void> play() async {
+  /// Where verse [v] starts, as a share of the chapter's text length.
+  /// The MP3 has no verse timings, so this is an estimate.
+  double startOf(int v) {
+    var before = 0, total = 0;
+    for (var i = 0; i < verses.length; i++) {
+      if (i < v) before += verses[i].length;
+      total += verses[i].length;
+    }
+    return total == 0 ? 0 : before / total;
+  }
+
+  /// Plays the cloud MP3. Resumes where it was paused, or jumps to verse [from].
+  Future<bool> playCloud(int ci, int me, int? from) async {
+    final vs = cloudVoices(widget.b.lang);
+    final v = vs[ci.clamp(0, vs.length - 1)].$1;
+    final url = '$cloudBase/$v/${(widget.book + 1).toString().padLeft(2, '0')}_${widget.chapter.toString().padLeft(3, '0')}.mp3';
+    try {
+      if (!loaded) {
+        await player.setUrl(url);
+        if (!mounted) return true;
+        loaded = true;
+      }
+      if (me != run) return true; // paused or another verse tapped meanwhile
+      final length = player.duration;
+      if (from != null && length != null) await player.seek(length * startOf(from));
+      if (me != run || !mounted) return true;
+      player.play();
+      return true;
+    } catch (_) {
+      if (me != run || !mounted) return true;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(widget.b.ta ? 'இணையம் இல்லை, போன் குரலில் வாசிக்கிறது' : 'No internet, using phone voice')));
+      return false;
+    }
+  }
+
+  /// [from] is a tapped verse; null means carry on from where we stopped.
+  Future<void> play([int? from]) async {
     final me = ++run;
+    setState(() {
+      playing = true;
+      speaking = -1;
+      if (from != null) at = from;
+    });
+    await tts.stop();
+    if (me != run || !mounted) return;
+    final ci = prefs.getInt('cloud_${widget.b.lang}') ?? 0;
+    if (ci >= 0 && await playCloud(ci, me, from)) return;
+    if (me != run || !mounted) return;
+    await player.stop();
+    loaded = false;
     final lang = widget.b.ta ? 'ta-IN' : 'en-US';
     await tts.awaitSpeakCompletion(true);
     if (await tts.isLanguageAvailable(lang) != true) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install the $lang voice in phone Text-to-speech settings')));
+      if (mounted) {
+        setState(() => playing = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install the $lang voice in phone Text-to-speech settings')));
+      }
       return;
     }
     await tts.setLanguage(lang);
@@ -340,19 +497,40 @@ class _ReaderState extends State<Reader> {
       setState(() => speaking = at = i);
       await tts.speak(verses[i]);
     }
-    if (me == run && mounted) setState(() { speaking = -1; at = 0; });
+    if (me == run && mounted) {
+      setState(() {
+        playing = false;
+        speaking = -1;
+        at = 0;
+      });
+    }
   }
 
-  void stop() {
+  /// Stops the sound but remembers the place.
+  void pause() {
     run++;
     tts.stop();
-    setState(() => speaking = -1);
+    player.pause();
+    setState(() => playing = false);
+  }
+
+  /// Stops and forgets the loaded MP3 (voice changed or chapter finished).
+  void reset() {
+    run++;
+    tts.stop();
+    player.stop();
+    loaded = false;
+    setState(() {
+      playing = false;
+      speaking = -1;
+    });
   }
 
   @override
   void dispose() {
     run++;
     tts.stop();
+    player.dispose();
     super.dispose();
   }
 
@@ -366,7 +544,9 @@ class _ReaderState extends State<Reader> {
       ]),
       floatingActionButton: sel.isNotEmpty
           ? null
-          : FloatingActionButton(onPressed: speaking < 0 ? play : stop, child: Icon(speaking < 0 ? Icons.play_arrow : Icons.pause)),
+          : FloatingActionButton(
+              onPressed: playing ? pause : () => play(),
+              child: Icon(playing ? Icons.pause : Icons.play_arrow)),
       bottomNavigationBar: sel.isEmpty
           ? null
           : Material(
@@ -382,6 +562,7 @@ class _ReaderState extends State<Reader> {
                         GestureDetector(onTap: () => paint(c), child: CircleAvatar(radius: 17, backgroundColor: Color(c))),
                     ]),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                      IconButton(onPressed: addNote, icon: const Icon(Icons.edit_note)),
                       IconButton(onPressed: copy, icon: const Icon(Icons.copy)),
                       IconButton(onPressed: () => paint(null), icon: const Icon(Icons.format_color_reset)),
                       IconButton(onPressed: () => setState(sel.clear), icon: const Icon(Icons.close)),
@@ -405,7 +586,15 @@ class _ReaderState extends State<Reader> {
             ),
             child: ListTile(
               title: Text('${i + 1}. ${verses[i]}', style: const TextStyle(fontSize: 18, height: 1.6)),
-              onTap: () => setState(() => on ? sel.remove(i) : sel.add(i)),
+              // Tap: read aloud from here. Long press: select (highlight, copy, note).
+              onTap: () {
+                if (sel.isEmpty) {
+                  play(i);
+                } else {
+                  setState(() => on ? sel.remove(i) : sel.add(i));
+                }
+              },
+              onLongPress: () => setState(() => on ? sel.remove(i) : sel.add(i)),
             ),
           );
         },
@@ -510,4 +699,131 @@ class Saved extends StatelessWidget {
               );
             }),
       ]));
+}
+
+class Notes extends StatefulWidget {
+  const Notes(this.ta, {super.key});
+  final bool ta;
+  @override
+  State<Notes> createState() => _NotesState();
+}
+
+class _NotesState extends State<Notes> {
+  Future<void> edit([int? i]) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => NoteEdit(widget.ta, index: i)));
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ta = widget.ta, notes = loadNotes();
+    return Scaffold(
+      appBar: AppBar(title: Text(ta ? 'குறிப்புகள்' : 'Notes')),
+      floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => edit(), icon: const Icon(Icons.add), label: Text(ta ? 'புதிய குறிப்பு' : 'New note')),
+      body: notes.isEmpty
+          ? Center(child: Text(ta ? 'குறிப்புகள் இல்லை' : 'No notes yet', style: const TextStyle(fontSize: 18)))
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 90),
+              itemCount: notes.length,
+              itemBuilder: (_, i) {
+                final n = notes[i];
+                return Card(
+                  child: ListTile(
+                    title: Text(n['t'] == '' ? (ta ? '(தலைப்பு இல்லை)' : '(No title)') : n['t'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                    subtitle: Text(n['b'], maxLines: 3, overflow: TextOverflow.ellipsis),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (c) => AlertDialog(
+                            title: Text(ta ? 'குறிப்பை நீக்கவா?' : 'Delete this note?'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(c, false), child: Text(ta ? 'வேண்டாம்' : 'Cancel')),
+                              TextButton(onPressed: () => Navigator.pop(c, true), child: Text(ta ? 'நீக்கு' : 'Delete')),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          final all = loadNotes()..removeAt(i);
+                          saveNotes(all);
+                          setState(() {});
+                        }
+                      },
+                    ),
+                    onTap: () => edit(i),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
+class NoteEdit extends StatefulWidget {
+  const NoteEdit(this.ta, {this.index, this.title = '', this.body = '', super.key});
+  final bool ta;
+  final int? index;
+  final String title, body;
+  @override
+  State<NoteEdit> createState() => _NoteEditState();
+}
+
+class _NoteEditState extends State<NoteEdit> {
+  late final t = TextEditingController(text: widget.title), b = TextEditingController(text: widget.body);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.index != null) {
+      final n = loadNotes()[widget.index!];
+      t.text = n['t'];
+      b.text = n['b'];
+    }
+  }
+
+  @override
+  void dispose() {
+    final m = {'t': t.text.trim(), 'b': b.text.trim(), 'd': DateTime.now().toIso8601String()};
+    if (m['t'] != '' || m['b'] != '') {
+      final n = loadNotes();
+      widget.index == null ? n.insert(0, m) : n[widget.index!] = m;
+      saveNotes(n);
+    }
+    t.dispose();
+    b.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ta = widget.ta;
+    return Scaffold(
+      appBar: AppBar(title: Text(ta ? 'குறிப்பு' : 'Note'), actions: [
+        IconButton(icon: const Icon(Icons.check), onPressed: () => Navigator.pop(context)),
+      ]),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          TextField(
+            controller: t,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            decoration: InputDecoration(hintText: ta ? 'தலைப்பு' : 'Title', border: InputBorder.none),
+          ),
+          const Divider(),
+          Expanded(
+            child: TextField(
+              controller: b,
+              maxLines: null,
+              expands: true,
+              textAlignVertical: TextAlignVertical.top,
+              style: const TextStyle(fontSize: 18, height: 1.5),
+              decoration: InputDecoration(hintText: ta ? 'இங்கே எழுதவும்...' : 'Write here...', border: InputBorder.none),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
 }
