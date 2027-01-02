@@ -13,3 +13,24 @@ s = s.replace('</application>', f'''<receiver android:exported="false" android:n
     </application>''')
 s = re.sub(r'android:label="[^"]*"', 'android:label="Heavenly Food"', s)
 m.write_text(s)
+
+# --- Play Store: package name, target API level and upload-key signing ---
+def swap(s, old, new):
+    assert s.count(old) == 1, f'Flutter template changed, not found: {old}'
+    return s.replace(old, new)
+
+s = g.read_text()
+s = swap(s, 'applicationId = "com.heavenlyfood.heavenly_food"', 'applicationId = "com.heavenlyfood.app"')
+s = swap(s, 'targetSdk = flutter.targetSdkVersion', 'targetSdk = 36')
+s = swap(s, 'buildTypes {', '''signingConfigs {
+        create("upload") {
+            storeFile = file(System.getenv("KEYSTORE_FILE"))
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = "upload"
+            keyPassword = System.getenv("KEYSTORE_PASSWORD")
+        }
+    }
+
+    buildTypes {''')
+s = swap(s, 'signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("upload")')
+g.write_text(s)
