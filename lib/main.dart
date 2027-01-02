@@ -188,34 +188,6 @@ Widget big(IconData i, String t, List<Color> cs, VoidCallback f, {String? sub}) 
       ),
     );
 
-Widget langButton(IconData i, String t, List<Color> cs, VoidCallback f) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Material(
-        borderRadius: BorderRadius.circular(24),
-        elevation: 6,
-        shadowColor: cs.last.withOpacity(0.6),
-        child: Ink(
-          decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.white38),
-              gradient: LinearGradient(colors: cs)),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: f,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-              child: Row(children: [
-                CircleAvatar(radius: 24, backgroundColor: Colors.white24, child: Icon(i, color: Colors.white, size: 27)),
-                const SizedBox(width: 14),
-                Expanded(child: Text(t, style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold))),
-                const Icon(Icons.arrow_forward_ios, color: Colors.white70, size: 18),
-              ]),
-            ),
-          ),
-        ),
-      ),
-    );
-
 class Home extends StatefulWidget {
   const Home({super.key});
   @override
@@ -238,19 +210,17 @@ class _HomeState extends State<Home> {
           Center(
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(32),
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFE082), Color(0xFFFFB300)]),
-                boxShadow: [BoxShadow(color: const Color(0xFFFFD54F).withOpacity(0.35), blurRadius: 30, offset: const Offset(0, 8))],
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: [BoxShadow(color: Colors.blue.withOpacity(0.35), blurRadius: 24, offset: const Offset(0, 10))],
               ),
-              padding: const EdgeInsets.all(3),
-              child: ClipRRect(borderRadius: BorderRadius.circular(29), child: Image.asset('assets/logo.jpeg', height: 230)),
+              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/logo.jpeg', height: 230)),
             ),
           ),
           const SizedBox(height: 22),
           progressCard(),
           const SizedBox(height: 8),
-          langButton(Icons.auto_stories, 'தமிழ் வேதாகமம்', const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => open('ta')),
-          langButton(Icons.menu_book, 'English Bible (KJV)', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
+          big(Icons.auto_stories, 'தமிழ் வேதாகமம்', const [Color(0xFF1E88E5), Color(0xFF0D47A1)], () => open('ta')),
+          big(Icons.menu_book, 'English Bible (KJV)', const [Color(0xFFFFB300), Color(0xFFE65100)], () => open('en')),
         ]),
       )),
     );
