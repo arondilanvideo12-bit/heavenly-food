@@ -98,10 +98,8 @@ Widget progressCard() {
     margin: const EdgeInsets.symmetric(vertical: 7),
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: gold.withOpacity(0.7), width: 1.5),
-        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF26A69A), Color(0xFF004D40)]),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 8))]),
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(colors: [Color(0xFF26A69A), Color(0xFF00695C)])),
     child: Row(children: [
       SizedBox(
         width: 82,
@@ -351,14 +349,14 @@ class Books extends StatelessWidget {
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.5,
-                            color: Color(0xFF7B1E3A),
+                            color: Colors.black,
                             shadows: [Shadow(color: Color(0x33000000), blurRadius: 3, offset: Offset(1, 2))])),
                     const SizedBox(height: 4),
                     Container(
                       height: 3,
                       decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(2),
-                          gradient: const LinearGradient(colors: [Color(0xFFFFB300), Color(0xFF7B1E3A), Color(0x007B1E3A)])),
+                          gradient: const LinearGradient(colors: [Color(0xFFFFB300), Color(0x00FFB300)])),
                     ),
                   ]),
                 ),
